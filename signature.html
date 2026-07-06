@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Подпись</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { margin: 0; padding: 16px; font-family: -apple-system, sans-serif;
+         background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); }
+  h3 { margin: 0 0 8px; font-size: 16px; }
+  p  { margin: 0 0 12px; font-size: 13px; opacity: .7; }
+  #pad { background: #fff; border: 2px dashed #bbb; border-radius: 12px;
+         touch-action: none; display: block; width: 100%; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  button { flex: 1; padding: 14px; font-size: 16px; border: 0; border-radius: 10px; }
+  #clear { background: #e8e8e8; color: #333; }
+  #done  { background: var(--tg-theme-button-color, #2ea6ff);
+           color: var(--tg-theme-button-text-color, #fff); font-weight: 600; }
+</style>
+</head>
+<body>
+<h3>✍️ Распишитесь пальцем в поле</h3>
+<p>Как в паспорте. Подпись попадёт в договор.</p>
+<canvas id="pad"></canvas>
+<div class="row">
+  <button id="clear">Очистить</button>
+  <button id="done">Готово ✓</button>
+</div>
+<script>
+const tg = window.Telegram.WebApp;
+tg.expand(); tg.ready();
+
+const canvas = document.getElementById('pad');
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+const cssW = Math.min(window.innerWidth - 32, 640);
+const cssH = 220;
+canvas.style.width = cssW + 'px';
+canvas.style.height = cssH + 'px';
+canvas.width = cssW * dpr;
+canvas.height = cssH * dpr;
+
+const ctx = canvas.getContext('2d');
+ctx.scale(dpr, dpr);
+ctx.fillStyle = '#fff';
+ctx.fillRect(0, 0, cssW, cssH);
+ctx.strokeStyle = '#111';
+ctx.lineWidth = 3;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+
+let drawing = false, drawn = false;
+
+function pos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+canvas.addEventListener('pointerdown', e => {
+  drawing = true; drawn = true;
+  const p = pos(e);
+  ctx.beginPath(); ctx.moveTo(p.x, p.y);
+  e.preventDefault();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  const p = pos(e);
+  ctx.lineTo(p.x, p.y); ctx.stroke();
+  e.preventDefault();
+});
+['pointerup', 'pointerleave'].forEach(ev =>
+  canvas.addEventListener(ev, () => { drawing = false; }));
+
+document.getElementById('clear').onclick = () => {
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cssW, cssH); drawn = false;
+};
+
+// sendData ограничен 4096 байтами — ужимаем PNG, пока не влезет
+function exportPng(scale) {
+  const off = document.createElement('canvas');
+  off.width = Math.round(cssW * scale);
+  off.height = Math.round(cssH * scale);
+  const octx = off.getContext('2d');
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, off.width, off.height);
+  octx.drawImage(canvas, 0, 0, off.width, off.height);
+  return off.toDataURL('image/png');
+}
+
+document.getElementById('done').onclick = () => {
+  if (!drawn) { tg.showAlert('Сначала распишитесь в поле'); return; }
+  let scale = 0.6, url = exportPng(scale);
+  while (url.length > 3900 && scale > 0.12) {
+    scale *= 0.8;
+    url = exportPng(scale);
+  }
+  if (url.length > 3900) { tg.showAlert('Подпись слишком сложная, попробуйте проще'); return; }
+  tg.sendData(url);
+  tg.close();
+};
+</script>
+</body>
+</html>
